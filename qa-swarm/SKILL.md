@@ -1,22 +1,22 @@
 ---
 name: qa-swarm
 description: >
-  Orchestrates a cheap-first PR review: a router reviewer does the first pass
+  Orchestrates a cheap-first MR review: a router reviewer does the first pass
   and delegates to specialist lenses (qa-team, paul-reviewer, xp-reviewer,
   security-audit, or engineering-systems-thinking) only when warranted,
   posting actionable findings as inline GitHub comments. Use for qa-swarm,
-  swarm review, or a multi-perspective PR review.
+  swarm review, or a multi-perspective MR review.
 ---
-# QA Swarm: Multi-Perspective PR Review
+# QA Swarm: Multi-Perspective MR Review
 
 Runs a cheap first-pass reviewer, conditionally delegates to specialist lenses,
-and posts actionable findings as inline PR comments. Delegated reviewers operate
+and posts actionable findings as inline MR comments. Delegated reviewers operate
 independently — none knows about the others.
 
 ## Bot identifier — REQUIRED on every posted comment
 
 Every comment this skill posts to GitHub (inline review comments, review
-body, top-level PR comments, thread replies — **every single one**) must
+body, top-level MR comments, thread replies — **every single one**) must
 begin with the bot-identifier header so a human reader can tell at a
 glance that it was not written by a person:
 
@@ -37,17 +37,17 @@ operational scale.
 
 ## Workflow
 
-### Step 1: Detect PR & gather diff
+### Step 1: Detect MR & gather diff
 
-If `$ARGUMENTS` looks like a PR number or URL, use that. Otherwise detect the
-current PR:
+If `$ARGUMENTS` looks like a MR number or URL, use that. Otherwise detect the
+current MR:
 
 ```bash
-gh pr view --json number,headRefName,baseRefName,url
+gh mr view --json number,headRefName,baseRefName,url
 ```
 
-If no PR exists, fall back to diffing against `master` (or `main` if `master`
-doesn't exist). In this case, skip PR commenting and output the report to the
+If no MR exists, fall back to diffing against `master` (or `main` if `master`
+doesn't exist). In this case, skip MR commenting and output the report to the
 terminal only.
 
 Gather context:
@@ -59,7 +59,7 @@ git log <base>...HEAD --oneline
 git rev-parse HEAD
 ```
 
-Store: PR number, owner/repo (from `gh repo view --json owner,name`), base
+Store: MR number, owner/repo (from `gh repo view --json owner,name`), base
 branch, changed file list, full diff, commit log, and HEAD SHA.
 
 ### Step 2: Load skill content
@@ -124,7 +124,7 @@ survived.
 
 #### Model roster
 
-Follows `pr-shepherd`'s model policy — cheapest first, then validate.
+Follows `mr-shepherd`'s model policy — cheapest first, then validate.
 
 **Resolve the ladder against the models this harness actually accepts for an
 `Agent` before you pin any of them.** The names below are the PostHog Desktop
@@ -173,7 +173,7 @@ changed-file list, and the commit log. Tell it:
 - Decide whether to **delegate** part or all of the review to a stronger
   model, and if so which model + which reviewer lens + which scope.
   Minimise cost: delegate only what your own pass can't safely cover, scoped
-  to the concerning files/hunks. When related defects/PRs or a shared contract
+  to the concerning files/hunks. When related defects/MRs or a shared contract
   suggest a recurring mechanism the diff alone cannot settle, consider the
   `engineering-systems-thinking` lens and pass the relevant related evidence;
   do not infer a common cause just from similar diffs. Delegating nothing (low
@@ -232,7 +232,7 @@ The five subsections below are the **delegation targets** — their prompt
 shapes, reused verbatim when the router delegates to that reviewer. Pin the
 chosen model on each Agent (`kimi`, `opus`, or `fable`, per the delegation
 plan). Scope the diff material you pass to
-each reviewer to its `scope` rather than the whole PR diff. Each delegated
+each reviewer to its `scope` rather than the whole MR diff. Each delegated
 reviewer is told it is the sole reviewer for its scope — no mention of other
 reviewers or the router (same independence rule as before).
 
@@ -276,19 +276,19 @@ Pass `security_audit_body` into the agent prompt along with the diff and the
 following framing. The body is written for a standalone audit session — the
 prompt must override the sections that do not apply in a qa-swarm context:
 
-- **Suppress the "Input" section.** The diff, base branch, PR ref, and HEAD
+- **Suppress the "Input" section.** The diff, base branch, MR ref, and HEAD
   SHA are already gathered in Step 1. Tell the agent: "Do not run `git diff`
-  or `gh pr diff` — your target is the diff supplied below."
+  or `gh mr diff` — your target is the diff supplied below."
 - **Suppress the "Before you start" clarifying questions.** Tell the agent:
   "Do not ask clarifying questions. If authentication, tenant derivation, or
   reachability is unclear from the diff, state your assumption inline in the
   finding's `Confidence` line and proceed."
 - **Suppress the "After reporting" interactive fix loop.** Tell the agent:
   "Do not offer to fix findings. qa-swarm is the orchestrator — your output
-  becomes PR comments. End your response immediately after the structured
+  becomes MR comments. End your response immediately after the structured
   findings block."
 - **Suppress the "Reproducer tests" section.** Tell the agent: "Do not write
-  reproducer tests. This is a PR-review context, not a local-branch audit."
+  reproducer tests. This is a MR-review context, not a local-branch audit."
 
 Tell the agent to return findings in qa-swarm's `STRUCTURED_FINDINGS` format
 (see "Reviewer output format" below) with these mappings:
@@ -313,7 +313,7 @@ Tell the agent to return findings in qa-swarm's `STRUCTURED_FINDINGS` format
   Severity, Category, and Location lines — they are already encoded in the
   inline-comment chrome (tag, severity emoji, file/line anchor). Keep the
   field labels (`Description:`, `Data flow:`, `Exploit:`, `Fix:`,
-  `Confidence:`) so the audit's structured shape survives into the PR
+  `Confidence:`) so the audit's structured shape survives into the MR
   comment.
 
 If the agent has no findings, return the `(none)` form described in the
@@ -323,19 +323,19 @@ If the agent has no findings, return the `(none)` form described in the
 
 Only when the router selects this lens, fetch its versioned body with
 `skill-get` (page until complete) and pass it to an Agent with the scoped diff
-and any concrete related PRs/reports supplied by the caller or already known.
+and any concrete related MRs/reports supplied by the caller or already known.
 Fetch a bundled reference with `skill-file-get` only if its lens applies.
-Do not search broadly for related reports on every PR or invent missing evidence.
+Do not search broadly for related reports on every MR or invent missing evidence.
 
 Ask the Agent to apply the skill's systems lens, not impersonate a reviewer:
 trace the user-visible path and shared boundary, test a common-cause hypothesis
 against an alternative, and compare a local fix with the narrowest safe shared
 fix. Return `reviewer: engineering-systems-thinking` findings in the standard
 format only for evidence-backed, actionable risks introduced or left by this
-PR, anchored to a changed line where possible. If evidence does not support a
+MR, anchored to a changed line where possible. If evidence does not support a
 structural finding, return `(none)` and say so in OVERALL_SUMMARY. Do not post
 a speculative architecture suggestion or the skill's entire decision record
-as a PR comment. If the body is unavailable, skip this lens and report the
+as a MR comment. If the body is unavailable, skip this lens and report the
 review gap rather than fabricating its conclusions.
 
 #### Reviewer output format
@@ -353,7 +353,7 @@ OVERALL_SUMMARY:
 <1 paragraph assessment>
 ```
 
-`line` must be a line number in the PR's version of the file, and it must sit
+`line` must be a line number in the MR's version of the file, and it must sit
 inside a diff hunk (a `+` line or a context line of the hunk). GitHub refuses an
 inline comment on any other line, and one bad anchor fails the whole review
 with `422 Line could not be resolved`. Do not use the line's position in the
@@ -393,9 +393,9 @@ Map to verdict:
 - ⚠️ **REQUEST CHANGES** — HIGH, fixes needed before merge
 - 🚫 **BLOCKED** — CRITICAL, blocking issues
 
-### Step 5: Post to PR
+### Step 5: Post to MR
 
-If no PR was detected, output the full report to the terminal and stop.
+If no MR was detected, output the full report to the terminal and stop.
 
 #### 5a: Inline comments
 
@@ -404,7 +404,7 @@ comment. Use the GitHub pull request review API to post all comments as a
 single review (not individual comments):
 
 ```bash
-gh api repos/{owner}/{repo}/pulls/{pr_number}/reviews \
+gh api repos/{owner}/{repo}/pulls/{mr_number}/reviews \
   --method POST \
   -f event="COMMENT" \
   -f body="QA Swarm review complete. See inline comments." \
@@ -417,7 +417,7 @@ If the review API is awkward to construct with many comments, fall back to
 posting individual comments:
 
 ```bash
-gh api repos/{owner}/{repo}/pulls/{pr_number}/comments \
+gh api repos/{owner}/{repo}/pulls/{mr_number}/comments \
   --method POST \
   -f path="<file>" \
   -f line=<line> \
@@ -453,19 +453,19 @@ For convergent findings (flagged by 2+ reviewers independently):
 <merged finding body>
 ```
 
-#### 5b: Summary comment — one sticky comment per PR, upserted
+#### 5b: Summary comment — one sticky comment per MR, upserted
 
-qa-swarm maintains exactly **one** top-level summary comment per PR, marked
+qa-swarm maintains exactly **one** top-level summary comment per MR, marked
 with `<!-- qa-swarm-summary -->`. Re-runs (re-review rounds, later shepherd
 iterations) **update that comment in place** instead of posting a new one —
-multiple bot comments per PR is exactly the noise this repo is trying to kill.
+multiple bot comments per MR is exactly the noise this repo is trying to kill.
 The comment always shows the LATEST verdict; earlier rounds collapse into a
 `<details>` history block so the audit trail survives without the length.
 
 First find any existing summary comment:
 
 ```bash
-gh api "repos/{owner}/{repo}/issues/{pr_number}/comments" --paginate \
+gh api "repos/{owner}/{repo}/issues/{mr_number}/comments" --paginate \
   --jq '[.[] | select(.body | contains("<!-- qa-swarm-summary -->"))][0].id'
 ```
 
@@ -518,7 +518,7 @@ If a comment id was found, update in place; otherwise create:
 # update
 gh api "repos/{owner}/{repo}/issues/comments/{comment_id}" -X PATCH -F body=@/tmp/qa-summary.md
 # create (no existing comment)
-gh pr comment {pr_number} --body-file /tmp/qa-summary.md
+gh mr comment {mr_number} --body-file /tmp/qa-summary.md
 ```
 
 The inline review comments from 5a are unaffected — they are threaded,
@@ -543,6 +543,6 @@ per-finding, and resolvable. Only the top-level summary is deduplicated.
   because it depends on a network call to the PostHog MCP server — treat it
   as the expected fallback when running offline or against a degraded MCP
   endpoint.
-- **No PR detected:** Run all reviews, output report to terminal only. Offer to post if user provides a PR number.
+- **No MR detected:** Run all reviews, output report to terminal only. Offer to post if user provides a MR number.
 - **Only the router available (no delegation targets):** Still post the
   router's findings. Better than nothing — the cheap pass is a real review.
